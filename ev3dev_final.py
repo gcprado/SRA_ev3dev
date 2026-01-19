@@ -138,13 +138,13 @@ def follow_line_and_detect(side, stop_distance=40):
     side: 'left' o 'right' indica de qué lado estaba la línea al iniciar
     stop_distance: distancia en cm para detenerse antes de la pared
     """
-    follow_speed = speed * 0.75  # velocidad más lenta al seguir la línea
+    follow_speed = speed * 0.65  # velocidad más lenta al seguir la línea
 
     # Dirección de corrección según el lado inicial
     if side.lower() == 'left':
         correction_multiplier = -0.15  # girar ligeramente a la izquierda si se pierde la línea
     else:
-        correction_multiplier = 0.20  # girar ligeramente a la derecha si se pierde la línea
+        correction_multiplier = 0.15  # girar ligeramente a la derecha si se pierde la línea
 
     print("Starting to follow the line...")
     try:
@@ -186,7 +186,7 @@ def follow_line_x_distance(side, distance_cm):
     left_motor.position = 0
     right_motor.position = 0
 
-    follow_speed = speed * 0.75
+    follow_speed = speed * 0.65
 
     # Dirección de corrección según el lado inicial
     if side.lower() == 'left':

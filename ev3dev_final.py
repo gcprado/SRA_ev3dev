@@ -25,6 +25,8 @@ axle_track = 12
 wheel_to_sensor = 5.5
 line_width = 2
 light_threshold = 20
+security_distance = 40
+approach_distance = 25
 
 friction_coefficient = 0.875 #floor, cristal, table
 
@@ -54,14 +56,12 @@ def detect_line_side(max_turn_degrees=75):
 
     # Giro a la izquierda
     light_level_left = turn_and_detect(-max_turn_degrees)  # negativo = giro a la izquierda
-    print(light_level_left)
 
     # Vuelve al centro
     turn_in_place(max_turn_degrees)
 
     # Giro a la derecha
     light_level_right = turn_and_detect(max_turn_degrees)
-    print(light_level_right)
 
     # Vuelve al centro
     turn_in_place(-max_turn_degrees)
@@ -92,6 +92,7 @@ def shoot():
             leds.set_color('RIGHT', 'GREEN')
 
         sound.beep()
+        print("GOL GOL GOL GOL GOL")
         sleep(0.1)
 
     # Apagar LEDs al terminar
@@ -130,7 +131,24 @@ def move_backward(distance_cm):
     right_motor.off(brake=True)
 
 
-def follow_line_and_detect(side, stop_distance=40):
+def move_backward_until_black(color_sensor, backward_speed=speed):
+    """
+    Move backward until the color sensor detects the black line.
+    backward_speed: speed of the motors (positive value)
+    """
+    stabilize()
+
+    # Move backward while sensor sees white
+    while color_sensor.reflected_light_intensity > light_threshold:
+        left_motor.on(-backward_speed)
+        right_motor.on(-backward_speed)
+
+    # Stop motors when line is detected
+    left_motor.off(brake=True)
+    right_motor.off(brake=True)
+
+
+def follow_line_and_detect(side, stop_distance=security_distance):
     """
     Sigue la línea negra usando el sensor de luz.
     Se detiene automáticamente cuando el sensor ultrasónico detecta un objeto a `stop_distance` cm.
@@ -138,7 +156,10 @@ def follow_line_and_detect(side, stop_distance=40):
     side: 'left' o 'right' indica de qué lado estaba la línea al iniciar
     stop_distance: distancia en cm para detenerse antes de la pared
     """
-    follow_speed = speed * 0.65  # velocidad más lenta al seguir la línea
+    follow_speed = speed * 0.75  # velocidad más lenta al seguir la línea
+
+    lost_counter = 0
+    LOST_LIMIT = 100
 
     # Dirección de corrección según el lado inicial
     if side.lower() == 'left':
@@ -151,16 +172,43 @@ def follow_line_and_detect(side, stop_distance=40):
         while True:
             light = color_sensor.reflected_light_intensity
             distance = ultrasonic_sensor.distance_centimeters  # distancia al obstáculo
-            print(distance)
             if distance <= stop_distance:
-                print("Stop: detected goalie at {:.1f} cm".format(distance))
+                print("Stop: se detiene para chutar a {:.1f} cm".format(distance))
                 break  # detiene el loop si hay pared cerca
 
             if light < light_threshold:
                 # sobre la línea → avanzar recto
                 left_motor.on(follow_speed)
                 right_motor.on(follow_speed)
+                lost_counter = 0
             else:
+                # perdio la linea
+                lost_counter += 1
+
+                # si perdio la linea mucho tiempo, recovery
+                # RECOVERY MANOUVER
+                if lost_counter > LOST_LIMIT:
+                    print("Lost line! Starting recovery maneuver...")
+
+                    # Stop motors
+                    left_motor.off(brake=True)
+                    right_motor.off(brake=True)
+                    stabilize()
+
+                    move_backward_until_black(color_sensor)
+                    move_forward(wheel_to_sensor)
+
+                    recovery_side = invert_side(side)
+                    turn_until_black(color_sensor, direction=recovery_side)
+
+                    lost_counter = 0
+
+                    side = recovery_side
+                    if side.lower() == 'left':
+                        correction_multiplier = -0.15  # girar ligeramente a la izquierda si se pierde la línea
+                    else:
+                        correction_multiplier = 0.15  # girar ligeramente a la derecha si se pierde la línea
+
                 # fuera de la línea → corregir hacia el lado correcto
                 left_motor.on(follow_speed + follow_speed * correction_multiplier)
                 right_motor.on(follow_speed - follow_speed * correction_multiplier)
@@ -186,7 +234,7 @@ def follow_line_x_distance(side, distance_cm):
     left_motor.position = 0
     right_motor.position = 0
 
-    follow_speed = speed * 0.65
+    follow_speed = speed * 0.75
 
     # Dirección de corrección según el lado inicial
     if side.lower() == 'left':
@@ -325,24 +373,21 @@ def main():
 
     # Seguir la linea
     follow_line_and_detect(side)
-    follow_line_x_distance(side, 25)
+
+    # Acercamiento
+    follow_line_x_distance(side, approach_distance)
 
     # Disparar
     half_turn(side)
     shoot()
 
-    # Vuelve a mirar a la porteria
-    # nota: hace un giro contrario
-    oposite_site = invert_side(side)
-    half_turn(oposite_site)
-
     # Atravesar porteria
-    # Avanza hasta llegar a la porteria
-    # nota: la linea termina aqui
-    follow_line_x_distance(side, 15)
+    oposite_site = invert_side(side)
 
-    # como ya no queda linea hay que avanzar de forma ciega
-    move_forward(25)
+    half_turn(oposite_site)
+    # avanzar el resto
+    rest = security_distance - approach_distance
+    move_forward(rest + 5)
     sound.beep()
 
 if __name__ == "__main__":
